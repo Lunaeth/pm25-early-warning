@@ -1,0 +1,35 @@
+# Raw datasets and large binary files (never commit AirQualityBench HDF5 files)
+*.h5
+*.hdf5
+*.pkl
+*.parquet
+data/raw/
+data/processed/
+outputs/predictions/
+outputs/models/
+
+# Python caches and environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# Jupyter notebooks checkpoints
+.ipynb_checkpoints/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs and temporary files
+*.log
+*.tmp
+tmp/

@@ -1,0 +1,50 @@
+# Shared experiment configuration for MITS 6800G Final Project Group 1
+# Freeze final station IDs, missingness thresholds, and 2024 split dates in Stage 1.
+
+project:
+  name: "Uncertainty-Aware Early Warning of PM2.5 Pollution"
+  random_seed: 42
+  target_pollutant: "PM2.5"
+  forecast_horizon_hours: 6
+  nominal_coverage: 0.90
+  lower_quantile: 0.05
+  upper_quantile: 0.95
+
+paths:
+  raw_data_dir: "data/raw"
+  processed_data_dir: "data/processed"
+  predictions_dir: "outputs/predictions"
+  metrics_dir: "outputs/metrics"
+  figures_dir: "outputs/figures"
+
+station_selection:
+  # Selected strictly using 2021-2023 training-period PM2.5 valid observation masks
+  region_name: "TBD"
+  min_train_coverage: 0.85
+  target_station_count_min: 10
+  target_station_count_max: 20
+  station_ids: []
+
+target_and_events:
+  # Minimum number of valid hourly observations required in [t+1, t+6] to form a labelled peak target
+  min_valid_future_hours: 4
+  station_threshold_quantile: 0.90
+
+splits:
+  embargo_hours: 6
+  train:
+    start: "2021-01-01 00:00:00"
+    end: "2023-12-31 23:00:00"
+  # Placeholder chronological segments for 2024 (confirm exact dates during Stage 1)
+  val_model:
+    start: "2024-01-01 06:00:00"
+    end: "2024-04-30 23:00:00"
+  val_cal:
+    start: "2024-05-01 06:00:00"
+    end: "2024-08-31 23:00:00"
+  val_alert:
+    start: "2024-09-01 06:00:00"
+    end: "2024-12-31 23:00:00"
+  test_2025:
+    start: "2025-01-01 06:00:00"
+    end: "2025-12-31 23:00:00"
