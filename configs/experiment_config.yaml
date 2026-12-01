@@ -1,5 +1,5 @@
 # Shared experiment configuration for MITS 6800G Final Project Group 1
-# Freeze final station IDs, missingness thresholds, and 2024 split dates in Stage 1.
+# Frozen in Stage 1-2 using 2021-2023 training-period PM2.5 masks only.
 
 project:
   name: "Uncertainty-Aware Early Warning of PM2.5 Pollution"
@@ -11,6 +11,7 @@ project:
   upper_quantile: 0.95
 
 paths:
+  # Default local path; can be overridden via AQB_RAW_DIR env var or --raw-dir flag
   raw_data_dir: "data/raw"
   processed_data_dir: "data/processed"
   predictions_dir: "outputs/predictions"
@@ -18,12 +19,41 @@ paths:
   figures_dir: "outputs/figures"
 
 station_selection:
-  # Selected strictly using 2021-2023 training-period PM2.5 valid observation masks
-  region_name: "TBD"
-  min_train_coverage: 0.85
+  # Selected strictly using 2021-2023 training-period PM2.5 valid observation masks.
+  # Note: min_train_coverage was revised from 0.85 to 0.60 because 2022 has a
+  # benchmark-wide missingness ceiling (~67.8% max single-station coverage).
+  region_name: "Great Lakes Corridor (Michigan & Southwestern Ontario)"
+  bounding_box:
+    lat_min: 41.2
+    lat_max: 44.8
+    lon_min: -86.2
+    lon_max: -81.0
+  min_train_coverage: 0.60
   target_station_count_min: 10
   target_station_count_max: 20
-  station_ids: []
+  # All 20 stations in the Great Lakes bounding box with 2021-2023 coverage >= 0.60,
+  # ordered from highest to lowest training-period coverage (0.730 down to 0.607).
+  station_ids:
+    - "1226"
+    - "2026"
+    - "2143"
+    - "1102"
+    - "868"
+    - "7003"
+    - "1147"
+    - "7004"
+    - "1106"
+    - "1006"
+    - "8817"
+    - "834"
+    - "1788"
+    - "907"
+    - "7001"
+    - "1535"
+    - "7000"
+    - "1345"
+    - "2194"
+    - "2162"
 
 target_and_events:
   # Minimum number of valid hourly observations required in [t+1, t+6] to form a labelled peak target
@@ -31,20 +61,21 @@ target_and_events:
   station_threshold_quantile: 0.90
 
 splits:
+  # Each segment ends at 17:00:00 so its 6-hour target window [t+1, t+6] stops at 23:00:00
+  # and never crosses into the next segment. The next segment starts at 06:00:00 (6-hour embargo).
   embargo_hours: 6
   train:
     start: "2021-01-01 00:00:00"
-    end: "2023-12-31 23:00:00"
-  # Placeholder chronological segments for 2024 (confirm exact dates during Stage 1)
+    end: "2023-12-31 17:00:00"
   val_model:
     start: "2024-01-01 06:00:00"
-    end: "2024-04-30 23:00:00"
+    end: "2024-04-30 17:00:00"
   val_cal:
     start: "2024-05-01 06:00:00"
-    end: "2024-08-31 23:00:00"
+    end: "2024-08-31 17:00:00"
   val_alert:
     start: "2024-09-01 06:00:00"
-    end: "2024-12-31 23:00:00"
+    end: "2024-12-31 17:00:00"
   test_2025:
     start: "2025-01-01 06:00:00"
-    end: "2025-12-31 23:00:00"
+    end: "2025-12-31 17:00:00"
