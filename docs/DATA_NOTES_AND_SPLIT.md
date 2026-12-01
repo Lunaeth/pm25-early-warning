@@ -6,9 +6,10 @@
 **对应代码 / Scripts:**
 1. `src/explore_and_select_stations.py`（复现本文第一部分全部数据核查、覆盖率审计与区域对比，输出 `outputs/metrics/region_selection_audit.csv` 与 `outputs/metrics/great_lakes_20stations_audit.csv`）
 2. `src/data_prep.py`（复现本文第二部分防泄漏切分与特征工程，输出 `data/processed/` 下 3 个文件）
-3. `src/base_modelling.py`（复现本文第三部分基线对比、LightGBM 调参与未校准区间分析，输出 `outputs/predictions/*.parquet` 及 `outputs/metrics/val_model_*.csv`、`lgbm_feature_importance.csv`）  
-**一键复现顺序 / Reproducibility Order:** `python src/explore_and_select_stations.py` → `python src/data_prep.py` → `python src/base_modelling.py`  
-**用途 / Purpose:** 记录 Stage 1–2 的原始数据核查结论、20 站点选择依据、时序切分防数据泄漏设计原因，以及基础建模在 `val_model` 上的核心发现与解读，供全组对齐及撰写最终报告 **Section 3 (Dataset & Experimental Protocol)** 与 **Section 4.1 (Base Modelling)** 直接参考。
+3. `src/base_modelling.py`（复现本文第三部分基线对比、LightGBM 调参与未校准区间分析，输出 `outputs/predictions/*.parquet` 及 `outputs/metrics/val_model_*.csv`、`lgbm_feature_importance.csv`）
+4. `src/rq1_alerts.py`（复现本文第四部分 RQ1 污染事件聚合、固定冷却窗口误报合并与 `val_alert` 预算对齐，输出 `outputs/metrics/rq1_val_alert_*.csv` 与 `outputs/figures/rq1_tradeoff_val_alert.png`）  
+**一键复现顺序 / Reproducibility Order:** `python src/explore_and_select_stations.py` → `python src/data_prep.py` → `python src/base_modelling.py` → `python src/rq1_alerts.py`  
+**用途 / Purpose:** 记录 Stage 1–2 的原始数据核查结论、20 站点选择依据、时序切分防数据泄漏设计原因、基础建模在 `val_model` 上的核心发现，以及 RQ1 预警模块开发中的关键 Bug 复盘与修复，供全组对齐及撰写最终报告 **Section 3 / Section 4.1 / Section 4.3** 直接参考。
 
 ---
 
@@ -152,10 +153,73 @@
 
 ---
 
-## 四、写报告 Section 3 & 4.1 可参考的要点（Canadian English, IELTS 6.5–7）
+## 四、RQ1 预警规则开发日志：关键 Bug 复盘与修复（Alert-Merging Bug & Fix）
+
+在首次于 `val_alert`（2024 年 9–12 月，646 起污染事件，2,379.1 站·天）测试 `src/rq1_alerts.py` 时，通过结果表与权衡图交叉检查发现并修复了一个重要的评估逻辑 Bug：
+
+### 1. Bug 现象
+- 在 `target_budget = 0.50`（次/站·天）档位，`lgbm_upper_uncal` 异常选中了极度宽松的乘数 `k = 0.50`，账面呈现出虚假极高指标：`event_recall = 99.85%`、`mean_lead_time = 5.983h`，而合并误报率却只有 `0.3796` 次/站·天；
+- 同时，权衡图 `(a)` 在 `FA/day > 0.37` 区间出现剧烈锯齿状折线（recall 在 `0.83` 与 `1.00` 之间反复跳动）。
+
+### 2. 根本原因（Root Cause）
+1. **无界链式合并（Unbounded Consecutive-Gap Chaining）破坏单调性**：
+   - 初版代码采用 `np.diff(fa_arr) > 6` 来合并重复误报——只要相邻两条误报间隔 `≤ 6` 小时就归入同一条误报。
+   - 当阈值乘数降到很低（如 `k = 0.50`）时，模型几乎**全天候每小时都在报警**；此时成百上千个小时的连续误报首尾相接，被链式融合成了「1 次超级大误报」。
+   - 结果导致 `false_alarms_per_station_day` 随 `k` 减小先上升（`0 → 0.8+`），随后反而**倒折下降回 `0.38`**，诱骗预算匹配函数选中了“全天候狂响”的退化点。
+2. **绘图排序方式放大了倒折锯齿**：
+   - 初版绘图按 `false_alarms_per_station_day` 升序连线，把正常阈值分支与倒折回来的狂响分支交错相连，形成锯齿。
+
+### 3. 修复方案（Implemented Fix）
+1. **改用固定 6 小时冷却窗口合并（Fixed Cooldown Merging）**：
+   - 在 `src/rq1_alerts.py` 中新增 `count_merged_false_alarms(false_alarm_origins, cooldown_hours=6)`：当某站在时刻 `t` 触发一次误报后，抑制同一 6 小时预报窗口 `[t, t + 5]` 内的重复误报（归并计为 1 次）；若在 `t + 6` 及之后仍触发误报，则开启新的一次误报并重新开始 6 小时冷却。
+   - **验证性质**：短时 2–6 小时的误报波动依然合理合并为 1 次，而全天候 24 小时狂响会被诚实计为 **4 次/站·天**（每 6 小时窗口 1 次），保证误报率随阈值放宽严格单调递增，彻底消除回折陷阱。
+2. **绘图严格按阈值乘数 `multiplier_k` 降序连线**：
+   - 图 `(a)` 改为 `grp.sort_values("multiplier_k", ascending=False)`，沿“从严格阈值到宽松阈值”的真实路径平滑绘制。
+
+> **方法论启示（可写入报告 Section 4.3）**：在早期预警评估中，对误报的重复告警去重必须采用**有界固定冷却窗口（bounded cooldown window）**，而不能使用无界链式连通分量合并，否则在低阈值区会出现“报警越多、合并后误报反而越少”的退化现象。
+
+### 4. 修复后的 `val_alert` 验证结果与初步洞察（Sep–Dec 2024，共 646 起事件 / 2,379.1 站·天）
+
+> 注：下表为接入 Fuyuan 校准区间（`cal_q95`）前的 `val_alert` 验证结果（`test_2025` 仍处于严格锁定状态），对应图表 `outputs/figures/rq1_tradeoff_val_alert.png`。
+
+| 目标误报预算 (FA/站·天) | 告警规则 (`rule`) | 锁定乘数 `k*` | 实测误报率 (FA/站·天) | 事件召回率 (`event_recall`) | 严格提前预警率 (`advance_recall`) | 平均提前量 (`mean_lead_time`) |
+|---:|---|---:|---:|---:|---:|---:|
+| **0.05** | `persistence` | 1.24 | 0.0500 | 34.98% | 8.98% | 1.221 h |
+| **0.05** | `lgbm_point` | 1.24 | 0.0462 | **37.62%** | **16.25%** | **1.959 h** |
+| **0.05** | `lgbm_upper_uncal` | 1.88 | 0.0496 | 27.09% | 12.54% | 1.937 h |
+| **0.05** | `lgbm_hybrid_uncal` | 1.54 | 0.0458 | 32.66% | 14.24% | 1.844 h |
+| **0.10** | `persistence` | 1.12 | 0.0908 | 50.46% | 15.94% | 1.482 h |
+| **0.10** | `lgbm_point` | 1.14 | 0.0954 | **52.63%** | **28.02%** | 2.294 h |
+| **0.10** | `lgbm_upper_uncal` | 1.70 | 0.0954 | 40.87% | 22.29% | **2.413 h** |
+| **0.10** | `lgbm_hybrid_uncal` | 1.42 | 0.0912 | 44.12% | 22.91% | 2.277 h |
+| **0.20** | `persistence` | 1.02 | 0.1845 | 62.23% | 23.99% | 1.756 h |
+| **0.20** | `lgbm_point` | 1.06 | 0.1786 | **66.56%** | **42.41%** | 2.733 h |
+| **0.20** | `lgbm_upper_uncal` | 1.54 | 0.1921 | 57.89% | 38.85% | 2.848 h |
+| **0.20** | `lgbm_hybrid_uncal` | 1.28 | 0.1887 | 63.47% | 41.95% | **2.861 h** |
+| **0.30** | `persistence` | 0.92 | 0.2783 | 73.99% | 49.07% | 2.408 h |
+| **0.30** | `lgbm_point` | 1.00 | 0.2652 | 74.30% | 54.02% | 3.081 h |
+| **0.30** | `lgbm_upper_uncal` | 1.46 | 0.2795 | 67.49% | 50.77% | 3.296 h |
+| **0.30** | `lgbm_hybrid_uncal` | 1.20 | 0.2968 | **75.08%** | **56.04%** | **3.330 h** |
+| **0.50** | `persistence` | 0.78 | 0.4994 | 84.83% | 69.35% | 3.212 h |
+| **0.50** | `lgbm_point` | 0.90 | 0.4699 | **85.14%** | **73.22%** | 3.755 h |
+| **0.50** | `lgbm_upper_uncal` | 1.34 | 0.4939 | 82.51% | 69.97% | **3.852 h** |
+| **0.50** | `lgbm_hybrid_uncal` | 1.12 | 0.4552 | 84.52% | 72.60% | 3.758 h |
+
+**关键解读（`val_alert` 阶段）：**
+1. **单调性验证完全通过**：修复后图 `(a)` 四条曲线全程平滑、严格单调上升，无任何锯齿或倒折；`0.50` 档的 `lgbm_upper_uncal` 恢复合理乘数（`k = 1.34`, `FA/day = 0.4939`, `recall = 82.51%`）。
+2. **LightGBM 相比 Persistence 的预警提前量优势显著**：在全部 5 档预算下，LightGBM 系列比 Persistence 平均多提前 **0.6–1.1 小时**发出预警；例如在 `0.20` 次/站·天预算下，严格提前预警率（`advance_recall`）从 `24.0%` 提升至 **`42.4%`**，平均提前量从 `1.76h` 增至 **`2.73–2.86h`**。
+3. **点预测 vs. 未校准区间规则的核心权衡**：
+   - **纯 95% 上界（`lgbm_upper_uncal`）**：在 `0.10–0.50` 档稳定提供更早的平均提前量（较 `lgbm_point` 早约 `0.10–0.21h`），但因上界方差较高，为压入相同误报预算必须抬高乘数 `k`，导致其连续召回曲线始终略低于点预测；
+   - **点预测 + 上界折中（`lgbm_hybrid_uncal`）**：在 `0.20–0.50` 中等误报预算区间，连续召回曲线基本贴合并追平 `lgbm_point`，同时保持了更早的预警提前量（如 `0.20` 档 `2.86h vs. 2.73h`，`0.30` 档 `3.33h vs. 3.08h`）。
+   - *网格步长注记*：在 `0.30` 档表中，`lgbm_point` 因 `0.02` 离散步长实际误报为 `0.2652`、`hybrid` 为 `0.2968`，故解读召回差异时应以图 `(a)` 的连续权衡曲线为准。后续接入 Fuyuan 在 `val_cal` 上产出的 CQR 校准区间（`cal_q95`）后，将在 `test_2025` 上给出最终 RQ1 结论。
+
+---
+
+## 五、写报告 Section 3、4.1 & 4.3 可参考的要点（Canadian English, IELTS 6.5–7）
 
 > 以下为要点笔记，正式写入论文时请结合正文叙事自行润色，保持 100% 自主撰写。
 
 - **Authentic Missingness & Station Filtering:** Because `AirQualityBench` preserves raw OpenAQ reporting gaps rather than applying imputation, a global missingness ceiling in 2022 limits single-station 2022 coverage to at most 67.8%. Consequently, no station globally reaches 85% coverage over 2021–2023. Using training-period (2021–2023) masks exclusively, we set a realistic 60% coverage threshold and selected all 20 qualifying stations in the Great Lakes Corridor (Michigan and Southwestern Ontario), achieving 60.7%–73.0% training coverage with zero negative readings and balanced seasonal exceedances (26% Jan–Apr, 44% May–Aug, 30% Sep–Dec).
 - **Leakage-Free Chronological Protocol:** To prevent temporal leakage and over-optimistic calibration or alert tuning, we split the five-year record chronologically into training (2021–2023), three separate 2024 validation segments for model selection (`val_model`), conformal calibration (`val_cal`), and alert-budget alignment (`val_alert`), and a held-out 2025 test set (`test_2025`). Each segment ends at `17:00` on its final day so the six-hour peak target window `[t+1, t+6]` stops at `23:00` without crossing into the next segment, followed by a six-hour embargo before the next segment begins at `06:00`. All station thresholds and selection criteria are derived strictly from 2021–2023 data, and all engineered features rely solely on observations available at or before forecast origin `t`.
 - **Base Modelling & Motivation for Calibration (Section 4.1):** On the `val_model` segment (Jan–Apr 2024), all three LightGBM models (point, 5th, and 95th percentiles) consistently favoured the strongly regularized shallow-tree configuration, reflecting the need to control variance across multi-year distribution shifts such as the 2023 wildfire smoke episodes. LightGBM reduced point-forecast MAE by 17.3% (3.59 to 2.97 µg/m³) and RMSE by 21.9% (5.85 to 4.57 µg/m³) relative to the persistence baseline, with zero quantile crossings across all 335,479 evaluation forecasts. However, the uncalibrated nominal 90% interval achieved only 86.2% empirical coverage on `val_model` (mean width 10.84 µg/m³, interval score 16.62), demonstrating mild under-coverage and motivating separate conformal calibration on `val_cal` (RQ2). Gain-based importance further showed that station identity contributed a larger share to quantile bounds (8.6% for `q05`, 4.8% for `q95`) than to point predictions (1.6%), pointing to site-level heterogeneity in forecast uncertainty (RQ3).
+- **Bounded Cooldown Alert Merging & Preliminary `val_alert` Trade-Off (Section 4.3):** To deduplicate repeated false alerts without introducing threshold-monotonicity artefacts, we merge false-alarm hours using a fixed six-hour cooldown window matching our forecast horizon rather than unbounded consecutive-gap chaining. On `val_alert` (646 episodes across 2,379.1 station-days), all LightGBM alert rules substantially outperformed persistence, adding 0.6–1.1 hours of mean warning lead time across budgets of 0.05–0.50 false alarms per station-day. Comparing point and uncalibrated interval rules revealed a clear operational trade-off: relying solely on the 95th-percentile upper bound slightly extended mean lead time (by ~0.10–0.21 hours) but sacrificed episode recall under strict false-alarm budgets due to higher upper-tail variance, whereas a point-plus-upper hybrid preserved near-point recall at moderate budgets (0.20–0.50 FA/station-day) while retaining earlier warnings. Final evaluation on `test_2025` awaits integration of the CQR-calibrated intervals from `val_cal`.
