@@ -3,7 +3,10 @@
 **课程 / Course:** MITS 6800G — Machine Learning (Fall 2026)  
 **项目 / Project:** Uncertainty-Aware Early Warning of PM2.5 Pollution (Group 1)  
 **对应配置 / Config:** `configs/experiment_config.yaml`  
-**对应代码 / Script:** `src/data_prep.py`  
+**对应代码 / Scripts:**
+1. `src/explore_and_select_stations.py`（复现本文第一部分全部数据核查、覆盖率审计与区域对比，输出 `outputs/metrics/region_selection_audit.csv` 与 `outputs/metrics/great_lakes_20stations_audit.csv`）
+2. `src/data_prep.py`（复现本文第二部分防泄漏切分与特征工程，输出 `data/processed/` 下 3 个文件）  
+**一键复现顺序 / Reproducibility Order:** 先运行 `python src/explore_and_select_stations.py`，再运行 `python src/data_prep.py`  
 **用途 / Purpose:** 记录 Stage 1–2 的原始数据核查结论、20 站点选择依据，以及时序切分防数据泄漏设计的原因，供全组对齐及撰写最终报告 **Section 3 (Dataset & Experimental Protocol)** 直接参考。
 
 ---

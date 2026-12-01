@@ -1,0 +1,6 @@
+region,eligible_stations,evaluated_top_n,cov_min,cov_max,pm25_p50,pm25_p90,pm25_p99,negative_readings,exc_share_jan_apr,exc_share_may_aug,exc_share_sep_dec
+Great Lakes Corridor (MI & SW ON),20,20,0.6065,0.7305,8.0,18.7,43.0,0,0.2587,0.443,0.2983
+Pacific Northwest (BC & WA),38,20,0.632,0.7479,4.0,10.2,27.4,0,0.214,0.2328,0.5532
+US Northeast (NYC-NJ-PA-CT),19,19,0.6072,0.7464,7.4,17.7,41.6,0,0.2243,0.369,0.4067
+Central Europe (Poland/Czech/Austria),16,15,0.6118,0.7005,11.92,32.46,77.54,0,0.5135,0.0195,0.4671
+Bangkok Metro (Central Thailand),12,12,0.6123,0.666,20.0,40.0,65.0,0,0.5658,0.0091,0.4251
