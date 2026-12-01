@@ -1,0 +1,13 @@
+model_role,config_name,objective,alpha,best_iteration,val_model_mae,val_model_rmse,val_model_pinball,selection_metric,selection_score,is_selected
+point,cfg1_shallow_regularized,regression,,170,2.9857,4.6006,,rmse,4.6006,False
+point,cfg2_balanced_medium,regression,,167,2.9792,4.597,,rmse,4.597,False
+point,cfg3_deeper_high_capacity,regression,,148,2.9681,4.585,,rmse,4.585,False
+point,cfg4_strong_regularization,regression,,474,2.9666,4.5717,,rmse,4.5717,True
+q05,cfg1_shallow_regularized,quantile,0.05,204,4.2859,6.5086,0.2713,pinball_0.05,0.2713,False
+q05,cfg2_balanced_medium,quantile,0.05,271,4.2677,6.498,0.2729,pinball_0.05,0.2729,False
+q05,cfg3_deeper_high_capacity,quantile,0.05,231,4.262,6.5051,0.2766,pinball_0.05,0.2766,False
+q05,cfg4_strong_regularization,quantile,0.05,369,4.2601,6.4834,0.2705,pinball_0.05,0.2705,True
+q95,cfg1_shallow_regularized,quantile,0.95,338,7.2107,8.698,0.5651,pinball_0.95,0.5651,False
+q95,cfg2_balanced_medium,quantile,0.95,334,7.2493,8.7024,0.568,pinball_0.95,0.568,False
+q95,cfg3_deeper_high_capacity,quantile,0.95,326,6.9768,8.4334,0.5681,pinball_0.95,0.5681,False
+q95,cfg4_strong_regularization,quantile,0.95,584,7.1566,8.655,0.5604,pinball_0.95,0.5604,True

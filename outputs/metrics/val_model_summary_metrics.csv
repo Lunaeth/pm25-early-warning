@@ -1,0 +1,3 @@
+split,model,selected_config,mae,rmse,pinball_q05,pinball_q95,uncalibrated_coverage_90,uncalibrated_mean_width,uncalibrated_interval_score
+val_model,Persistence Baseline,last_valid_24h_fallback,3.5861,5.8519,,,,,
+val_model,LightGBM (Point + Uncalibrated 5%/95%),point=cfg4_strong_regularization; q05=cfg4_strong_regularization; q95=cfg4_strong_regularization,2.9666,4.5717,0.2705,0.5604,0.8618,10.8387,16.6183
