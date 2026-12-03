@@ -8,6 +8,7 @@
 2. `src/data_prep.py`（复现本文第二部分防泄漏切分与特征工程，输出 `data/processed/` 下 3 个文件）
 3. `src/base_modelling.py`（复现本文第三部分基线对比、LightGBM 调参与未校准区间分析，输出 `outputs/predictions/*.parquet` 及 `outputs/metrics/val_model_*.csv`、`lgbm_feature_importance.csv`）
 4. `src/rq1_alerts.py`（复现本文第四部分 RQ1 污染事件聚合、固定冷却窗口误报合并与 `val_alert` 预算对齐，输出 `outputs/metrics/rq1_val_alert_*.csv` 与 `outputs/figures/rq1_tradeoff_val_alert.png`）  
+5. `src/rq2_cqr.py`（第六部分：CQR 校准、验证指标核对及最终区间评价；交接与测试命令见 §六.5）。  
 **一键复现顺序 / Reproducibility Order:** `python src/explore_and_select_stations.py` → `python src/data_prep.py` → `python src/base_modelling.py` → `python src/rq1_alerts.py`  
 **用途 / Purpose:** 记录 Stage 1–2 的原始数据核查结论、20 站点选择依据、时序切分防数据泄漏设计原因、基础建模在 `val_model` 上的核心发现，以及 RQ1 预警模块开发中的关键 Bug 复盘与修复，供全组对齐及撰写最终报告 **Section 3 / Section 4.1 / Section 4.3** 直接参考。
 
@@ -223,3 +224,72 @@
 - **Leakage-Free Chronological Protocol:** To prevent temporal leakage and over-optimistic calibration or alert tuning, we split the five-year record chronologically into training (2021–2023), three separate 2024 validation segments for model selection (`val_model`), conformal calibration (`val_cal`), and alert-budget alignment (`val_alert`), and a held-out 2025 test set (`test_2025`). Each segment ends at `17:00` on its final day so the six-hour peak target window `[t+1, t+6]` stops at `23:00` without crossing into the next segment, followed by a six-hour embargo before the next segment begins at `06:00`. All station thresholds and selection criteria are derived strictly from 2021–2023 data, and all engineered features rely solely on observations available at or before forecast origin `t`.
 - **Base Modelling & Motivation for Calibration (Section 4.1):** On the `val_model` segment (Jan–Apr 2024), all three LightGBM models (point, 5th, and 95th percentiles) consistently favoured the strongly regularized shallow-tree configuration, reflecting the need to control variance across multi-year distribution shifts such as the 2023 wildfire smoke episodes. LightGBM reduced point-forecast MAE by 17.3% (3.59 to 2.97 µg/m³) and RMSE by 21.9% (5.85 to 4.57 µg/m³) relative to the persistence baseline, with zero quantile crossings across all 335,479 evaluation forecasts. However, the uncalibrated nominal 90% interval achieved only 86.2% empirical coverage on `val_model` (mean width 10.84 µg/m³, interval score 16.62), demonstrating mild under-coverage and motivating separate conformal calibration on `val_cal` (RQ2). Gain-based importance further showed that station identity contributed a larger share to quantile bounds (8.6% for `q05`, 4.8% for `q95`) than to point predictions (1.6%), pointing to site-level heterogeneity in forecast uncertainty (RQ3).
 - **Bounded Cooldown Alert Merging & Preliminary `val_alert` Trade-Off (Section 4.3):** To deduplicate repeated false alerts without introducing threshold-monotonicity artefacts, we merge false-alarm hours using a fixed six-hour cooldown window matching our forecast horizon rather than unbounded consecutive-gap chaining. On `val_alert` (646 episodes across 2,379.1 station-days), all LightGBM alert rules substantially outperformed persistence, adding 0.6–1.1 hours of mean warning lead time across budgets of 0.05–0.50 false alarms per station-day. Comparing point and uncalibrated interval rules revealed a clear operational trade-off: relying solely on the 95th-percentile upper bound slightly extended mean lead time (by ~0.10–0.21 hours) but sacrificed episode recall under strict false-alarm budgets due to higher upper-tail variance, whereas a point-plus-upper hybrid preserved near-point recall at moderate budgets (0.20–0.50 FA/station-day) while retaining earlier warnings. Final evaluation on `test_2025` awaits integration of the CQR-calibrated intervals from `val_cal`.
+
+---
+
+## 六、RQ2：六小时 PM2.5 峰值的区间校准 / Calibrating six-hour peak intervals
+
+### 1. 已有证据：2024 年 1–4 月模型选择段
+
+在同一批 55,429 个站点小时上，持久性基线的 MAE / RMSE 为 3.5861 / 5.8519 µg/m³，LightGBM 为 2.9666 / 4.5717 µg/m³，分别降低 17.3% 和 21.9%。核对四套候选参数的选择指标后，`cfg4_strong_regularization` 在三个模型中均排第一：点预测的 RMSE 为 4.5717，第 5 和第 95 分位数的 pinball loss 分别为 0.2705 和 0.5604。对应的第二名分别为 4.5850、0.2713 和 0.5651；模型选择依据与仓库汇总表一致。参见[调参记录](../outputs/metrics/val_model_tuning_results.csv)与[验证汇总表](../outputs/metrics/val_model_summary_metrics.csv)。
+
+| 2024-Val 原始 90% 区间 | 数值 | RQ2 解读 |
+|---|---:|---|
+| 覆盖率 | 86.18% | 比 90% 目标低 3.82 个百分点。13.82% 的站点小时落在区间外。 |
+| 平均宽度 | 10.8387 µg/m³ | 模型对六小时峰值给出的浓度范围，按所有站点小时取平均。 |
+| 平均区间评分 | 16.6183 µg/m³ | 比平均宽度多出 5.7796 分，来自上下两端所有越界的距离惩罚。 |
+
+从这三个汇总值还能估算**一次漏覆盖通常差多远**。把平均惩罚 5.7796 除以 20，再除以漏覆盖频率 0.1382，得到越界样本到最近端点的平均距离约 **2.09 µg/m³**。这个数包括向上和向下两种越界。判断模型是否特别容易低估高峰，需要逐行统计多少次实际值高于上界；判断污染事件是否漏报，还要使用 RQ1 的站点阈值、告警规则和事件匹配。该估计取自已发布的四舍五入验证表。逐行复算的 9 项指标均在原表精度内吻合。见[验证指标审计](../outputs/metrics/rq2_val_model_audit.csv)。
+
+### 2. Related work for Section 2
+
+Pérez Vasseur and Aznarte [2] compared hourly nitrogen dioxide forecasts in Madrid. Their gradient-boosted quantile model achieved the lowest average continuous ranked probability score in their comparison. They also examined how often the predicted probabilities agreed with the observations. Our target is the maximum PM2.5 concentration over the next six hours, so we evaluate the calibration of those peak intervals directly. [Pérez Vasseur & Aznarte (2021), Table 1 and Fig. 4](https://doi.org/10.1038/s41598-021-90063-3)
+
+Romano, Patterson and Candès [6] proposed using held-out observations to adjust the endpoints of a quantile model. Different forecasts retain their own starting widths, which allows the model to express greater uncertainty at some stations or hours. Their finite-sample coverage result concerns a randomly drawn observation under exchangeability. Adjacent six-hour peaks in our data can share five hourly readings, and several stations can experience the same pollution event. These features make it important to measure how well a correction learned in summer 2024 carries into later periods. [Romano et al. (2019), Sec. 4](https://proceedings.neurips.cc/paper_files/paper/2019/file/5103c3584b063c431bd1268e9b5e76fb-Paper.pdf)
+
+Gneiting and Raftery [7] give an interval score that combines the width of a forecast range with the distance of observations outside that range. This suits an early-warning application because a forecast range that captures almost everything can still be too wide to guide decisions. We report the score alongside coverage and width to show the cost of gaining coverage. [Gneiting & Raftery (2007), Sec. 6.2, eq. 43](https://doi.org/10.1198/016214506000001437)
+
+### 3. Section 4.2 · Calibration and scoring
+
+At each forecast origin, $y_i$ is the maximum of the available PM2.5 readings over the next six hours. The project requires at least four valid readings. The base models supply the fifth and 95th percentile forecasts, $L_i$ and $U_i$. Using only May–August 2024 (`val_cal`), we pool the eligible station-hours and measure how far each observation lies from the nearest boundary. The signed score is positive for a miss, zero at a boundary and negative for an interior observation.
+
+$$
+s_i=\max(L_i-y_i,\ y_i-U_i),\qquad
+k=\lceil(n+1)\,0.90\rceil,\qquad \hat q=s_{(k)}.
+$$
+
+We take the $k$-th smallest score, with ranks starting at one. For the documented 55,723 calibration rows, the rank is 50,152. This gives a reproducible correction in concentration units without interpolating between scores. We apply $[L_i-\hat q,\ U_i+\hat q]$ to each forecast. A positive correction expands the range and a negative correction shrinks it. The lower endpoint is bounded at zero because concentrations are nonnegative. When shrinkage would make the endpoints cross, the implementation returns the original midpoint as a zero-width interval. The original forecasts and point predictions are preserved. The calibrated endpoints describe a central interval with a 90% target. Separate calibration of each tail would be needed to target its miss rate independently.
+
+For the raw and calibrated ranges we evaluate identical station-hours. Coverage counts both endpoints as inside the interval. With $\alpha=0.10$ and $(z)_+=\max(z,0)$, the score for a forecast is
+
+$$
+\mathrm{IS}_{\alpha}(L,U;y)=(U-L)+\frac{2}{\alpha}(L-y)_+
+                         +\frac{2}{\alpha}(y-U)_+ .
+$$
+
+A peak outside either boundary adds 20 times its distance beyond that boundary. A wider interval therefore earns a better average score only when the reduction in missed-distance penalties outweighs the added width. We also count misses separately below and above the range. Pooled coverage weights each eligible station-hour equally, so stations with more valid observations contribute more. Seasonal or station-specific coverage can differ from the pooled figure.
+
+### 4. Section 6 · Held-out results and interpretation
+
+On 55,723 eligible station-hours in May–August 2024, rank 50,152 yielded a correction of **+0.1606 µg/m³** per endpoint. The resulting coverage of 90.00% describes the data used to estimate that correction. With the same correction, September–December coverage reached 88.35%. We then scored the frozen intervals on all 167,229 eligible station-hours in 2025. [Calibration record](../outputs/metrics/rq2_calibration.csv) · [2024 validation results](../outputs/metrics/rq2_validation_intervals.csv)
+
+| Period and use | Eligible station-hours | Coverage, raw → CQR | Mean width, raw → CQR (µg/m³) | Mean interval score, raw → CQR (µg/m³) |
+|---|---:|---:|---:|---:|
+| May–Aug 2024 · fit the correction | 55,723 | 88.05% → 90.00% | 13.14 → 13.46 | 22.08 → 22.05 |
+| Sep–Dec 2024 · later validation and RQ1 alert tuning | 57,098 | 86.42% → 88.35% | 10.53 → 10.85 | 16.45 → 16.36 |
+| Jan–Dec 2025 · held-out test | 167,229 | 84.88% → 87.07% | 12.37 → 12.69 | 20.42 → 20.29 |
+
+**Coverage and width.** Calibration brought 3,666 additional observed peaks inside the 2025 intervals. Coverage gained 2.19 percentage points and finished 2.93 points below the 90% target. The mean interval widened by 0.3211 µg/m³. This added width reduced the mean miss penalty from 8.0516 to 7.6021 µg/m³, a reduction of 0.4495. The saving exceeded the added width, so the mean interval score improved by 0.1283 µg/m³ (0.63%). Calibration therefore improved both pooled coverage and the score in this test year, at the cost of a slightly wider interval. [Paired test metrics](../outputs/metrics/rq2_test_2025_intervals.csv) · [Figure](../outputs/figures/rq2_test_2025_intervals.png) · [Generated results](../outputs/metrics/rq2_test_2025_results.md)
+
+**Which observations gained coverage?** Before calibration, 15,879 peaks fell below the lower bound and 9,405 exceeded the upper bound. The corresponding counts after calibration were 12,635 and 8,983. Of the 3,666 additional covered station-hours, 3,244 (88.5%) came from lowering the lower bound and 422 (11.5%) came from raising the upper bound. Thus most of the coverage gain was for peaks the model had placed too high. Upper-bound misses also fell, from 5.62% to 5.37%. These are counts of station-hours. Several consecutive misses can belong to the same pollution episode, and an alert can still be issued even if the realised peak exceeds its predicted upper bound. RQ1 uses the station-specific threshold and episode matching to measure actual missed warnings.
+
+**中文解读。** 校准让 2025 年的实际覆盖率从 **84.88%** 提高到 **87.07%**，平均宽度增加 **0.32 µg/m³**，平均评分降低 **0.13 µg/m³**。新增覆盖的 3,666 个站点小时中，有 3,244 个原先低于预测下界，422 个原先高于预测上界。也就是说，观测峰值低于模型下界的情形贡献了大部分覆盖率改善。校准段、后续验证段与次年的覆盖率依次为 90.00%、88.35%、87.07%，说明夏季估计的统一修正量在较晚时期仍有收益，但未达到全年的覆盖目标。分季节、分站点的差异和具体漏报事件可分别用 RQ3、RQ1 的结果检验。
+
+### 5. 复现、核对与交接 / Reproduction and handoff
+
+本次使用仓库版本 `ff4e3a4` 的预处理与基础建模代码，从公开的 AirQualityBench 年度 HDF5 文件重建了 20 站预测表。数据版本为 `xuxing123/AirQualityBench@bbdcdd257bc7aed69598d423ca034d03f7ce015e`。重建环境采用 pandas 3.1.2、LightGBM 4.7.0 和 NumPy 2.3.5。输出的 `base_predictions_all_eval.parquet` 的 SHA-256 为 `7a4eace4f0c9f435b7551575e032e00e8635d3fe80be4a31c674b493c859cd0b`。12 条候选模型调参记录和 9 个 `val_model` 指标均与仓库记录在公布精度内吻合。团队原始预测文件此次未提供，无法逐字节比对两份文件。[数据版本](https://huggingface.co/datasets/xuxing123/AirQualityBench/tree/bbdcdd257bc7aed69598d423ca034d03f7ce015e) · [验证指标审计](../outputs/metrics/rq2_val_model_audit.csv)
+
+1. 若已有组内共享的标准预测表，将 `base_predictions_all_eval.parquet` 放入 `outputs/predictions/`。从原始数据复现时，按项目说明准备数据，依次运行 `python src/data_prep.py` 和 `python src/base_modelling.py`。可先用 `python -m unittest discover -s tests -p "test_rq2_cqr.py"` 检查校准、交接与测试标签隔离。
+2. 运行 `python src/rq2_cqr.py`。脚本以 `val_model` 复算公布指标，以 `val_cal` 估计修正量，向原预测行添加 `cal_q05`、`cal_q95`。将 `outputs/predictions/cqr_predictions_all_eval.parquet` 通过组内共享盘交给 Andrew 和 Qingyuan，用于告警、分组评估与看板。
+3. 在读取 2025 年评价结果前，使用仓库原有脚本 `python src/rq1_alerts.py --predictions-file outputs/predictions/cqr_predictions_all_eval.parquet` 在 `val_alert` 上选择预算匹配的乘数。六类规则和五档预算共确定 30 个工作点；原先四类规则的 20 个乘数全部与已提交的表一致。记录见[冻结工作点](../outputs/metrics/rq2_val_alert_freeze.csv)。
+4. 模型、CQR 修正量与告警乘数固定后，运行 `python src/rq2_cqr.py --run-test` 生成本节的 2025 对比表、图及英文解读。本次只评估了 RQ2。Andrew 的 RQ1 测试有单独的 `--run-test` 开关。
