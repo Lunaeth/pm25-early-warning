@@ -1,0 +1,10 @@
+split,n,model,metric,published,recomputed,difference,matches
+val_model,55429,Persistence Baseline,mae,3.5861,3.5861119563623456,1.1956362345522109e-05,True
+val_model,55429,Persistence Baseline,rmse,5.8519,5.851945662410809,4.566241080894429e-05,True
+val_model,55429,LightGBM (Point + Uncalibrated 5%/95%),mae,2.9666,2.9666103367052403,1.0336705240199251e-05,True
+val_model,55429,LightGBM (Point + Uncalibrated 5%/95%),rmse,4.5717,4.571699900174745,-9.9825254729069e-08,True
+val_model,55429,LightGBM (Point + Uncalibrated 5%/95%),pinball_q05,0.2705,0.2704715996235092,-2.84003764908225e-05,True
+val_model,55429,LightGBM (Point + Uncalibrated 5%/95%),pinball_q95,0.5604,0.5604449098781403,4.49098781403201e-05,True
+val_model,55429,LightGBM (Point + Uncalibrated 5%/95%),uncalibrated_coverage_90,0.8618,0.8617691100326544,-3.088996734557092e-05,True
+val_model,55429,LightGBM (Point + Uncalibrated 5%/95%),uncalibrated_mean_width,10.8387,10.838737729038934,3.7729038934841697e-05,True
+val_model,55429,LightGBM (Point + Uncalibrated 5%/95%),uncalibrated_interval_score,16.6183,16.618330190032992,3.0190032990873306e-05,True
