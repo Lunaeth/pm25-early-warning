@@ -7,10 +7,10 @@
 1. `src/explore_and_select_stations.py`（复现本文第一部分全部数据核查、覆盖率审计与区域对比，输出 `outputs/metrics/region_selection_audit.csv` 与 `outputs/metrics/great_lakes_20stations_audit.csv`）
 2. `src/data_prep.py`（复现本文第二部分防泄漏切分与特征工程，输出 `data/processed/` 下 3 个文件）
 3. `src/base_modelling.py`（复现本文第三部分基线对比、LightGBM 调参与未校准区间分析，输出 `outputs/predictions/*.parquet` 及 `outputs/metrics/val_model_*.csv`、`lgbm_feature_importance.csv`）
-4. `src/rq1_alerts.py`（复现本文第四部分 RQ1 污染事件聚合、固定冷却窗口误报合并与 `val_alert` 预算对齐，输出 `outputs/metrics/rq1_val_alert_*.csv` 与 `outputs/figures/rq1_tradeoff_val_alert.png`）  
+4. `src/rq1_alerts.py`（复现本文第四部分与第七部分：RQ1 污染事件聚合、固定冷却窗口误报合并、`val_alert` 预算对齐，以及接入 CQR 后的 `test_2025` 最终评估与告警日志导出）  
 5. `src/rq2_cqr.py`（第六部分：CQR 校准、验证指标核对及最终区间评价；交接与测试命令见 §六.5）。  
-**一键复现顺序 / Reproducibility Order:** `python src/explore_and_select_stations.py` → `python src/data_prep.py` → `python src/base_modelling.py` → `python src/rq1_alerts.py`  
-**用途 / Purpose:** 记录 Stage 1–2 的原始数据核查结论、20 站点选择依据、时序切分防数据泄漏设计原因、基础建模在 `val_model` 上的核心发现，以及 RQ1 预警模块开发中的关键 Bug 复盘与修复，供全组对齐及撰写最终报告 **Section 3 / Section 4.1 / Section 4.3** 直接参考。
+**一键复现顺序 / Reproducibility Order:** `python src/explore_and_select_stations.py` → `python src/data_prep.py` → `python src/base_modelling.py` → `python src/rq2_cqr.py --run-test` → `python src/rq1_alerts.py --predictions-file="outputs/predictions/cqr_predictions_all_eval.parquet" --run-test`  
+**用途 / Purpose:** 记录 Stage 1–3 的原始数据核查结论、20 站点选择依据、防泄漏切分设计、基础建模验证结论、RQ2 CQR 校准结果、RQ1 2025 最终预警评估结论，以及交付给 Role C（RQ3 + Dashboard）的数据字典，供全组对齐及撰写最终报告 **Section 3–7** 直接参考。
 
 ---
 
@@ -293,3 +293,84 @@ On 55,723 eligible station-hours in May–August 2024, rank 50,152 yielded a cor
 2. 运行 `python src/rq2_cqr.py`。脚本以 `val_model` 复算公布指标，以 `val_cal` 估计修正量，向原预测行添加 `cal_q05`、`cal_q95`。将 `outputs/predictions/cqr_predictions_all_eval.parquet` 通过组内共享盘交给 Andrew 和 Qingyuan，用于告警、分组评估与看板。
 3. 在读取 2025 年评价结果前，使用仓库原有脚本 `python src/rq1_alerts.py --predictions-file outputs/predictions/cqr_predictions_all_eval.parquet` 在 `val_alert` 上选择预算匹配的乘数。六类规则和五档预算共确定 30 个工作点；原先四类规则的 20 个乘数全部与已提交的表一致。记录见[冻结工作点](../outputs/metrics/rq2_val_alert_freeze.csv)。
 4. 模型、CQR 修正量与告警乘数固定后，运行 `python src/rq2_cqr.py --run-test` 生成本节的 2025 对比表、图及英文解读。本次只评估了 RQ2。Andrew 的 RQ1 测试有单独的 `--run-test` 开关。
+
+---
+
+## 七、RQ1 阶段三闭环：`test_2025` 最终预警评估与 RQ3 / Dashboard 交接说明
+
+### 1. 接入 CQR 校准区间后的 `val_alert` 30 个冻结工作点核对
+
+在合入 Fuyuan 的 `src/rq2_cqr.py` 并生成含 `cal_q05`、`cal_q95` 的 `outputs/predictions/cqr_predictions_all_eval.parquet` 后，运行：
+
+```powershell
+python src/rq1_alerts.py --predictions-file="outputs/predictions/cqr_predictions_all_eval.parquet" --run-test
+```
+
+脚本自动启用 6 类告警规则（`persistence`、`lgbm_point`、`lgbm_upper_uncal`、`lgbm_hybrid_uncal`、`lgbm_upper_cal`、`lgbm_hybrid_cal`）。在 `val_alert`（2024 年 9–12 月，646 起污染事件 / 2,379.1 站·天）上锁定的 6 类规则 × 5 档预算共 **30 个冻结乘数 `k*`**（见 [`outputs/metrics/rq1_val_alert_budget_table.csv`](../outputs/metrics/rq1_val_alert_budget_table.csv) 与更新后的 [`outputs/figures/rq1_tradeoff_val_alert.png`](../outputs/figures/rq1_tradeoff_val_alert.png)）与 §六.5 审计表 [`outputs/metrics/rq2_val_alert_freeze.csv`](../outputs/metrics/rq2_val_alert_freeze.csv) **100% 吻合**。
+
+### 2. 留出测试集 `test_2025` 最终评估结果（2,617 起事件 / 6,967.9 站·天）
+
+2025 全年 20 个监测站共发生 **2,617 起超 p90 污染事件**（持续时长中位数 `2.0 h`、均值 `5.19 h`、最长 `97 h`；事件峰值 PM2.5 中位数 `23.10 µg/m³`、第 90 分位 `41.14 µg/m³`、最高 `174.50 µg/m³`）。直接应用 `val_alert` 锁定的冻结乘数 `k*` 在 `test_2025` 上一次性评估，完整结果保存在 [`outputs/metrics/rq1_test_2025_budget_table.csv`](../outputs/metrics/rq1_test_2025_budget_table.csv)、[`outputs/metrics/rq1_test_2025_sweep.csv`](../outputs/metrics/rq1_test_2025_sweep.csv) 与 [`outputs/figures/rq1_tradeoff_test_2025.png`](../outputs/figures/rq1_tradeoff_test_2025.png)：
+
+| 目标预算 (FA/站·天) | 告警规则 (`rule`) | 冻结乘数 `k*` | 2025 实测误报 (FA/站·天) | 事件总召回 (`event_recall`) | 严格提前预警率 (`advance_recall`, ≥1h) | 平均提前量 (`mean_lead_time`) | **中位提前量 (`median_lead_time`)** |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| **0.05** | `persistence` | 1.24 | 0.0664 | 47.00% | 17.62% | 1.969 h | **0.0 h** |
+| **0.05** | `lgbm_point` | 1.24 | 0.1073 | **55.02%** | 33.47% | 3.074 h | **3.0 h** |
+| **0.05** | `lgbm_upper_cal` | 1.90 | 0.1352 | 46.16% | 31.26% | **3.488 h** | **5.0 h** |
+| **0.05** | `lgbm_hybrid_cal` | 1.54 | 0.1320 | 51.28% | **33.74%** | 3.331 h | **4.0 h** |
+| **0.10** | `persistence` | 1.12 | 0.1216 | 59.72% | 23.96% | 2.067 h | **0.0 h** |
+| **0.10** | `lgbm_point` | 1.14 | 0.1856 | **67.63%** | **45.32%** | 3.288 h | **4.0 h** |
+| **0.10** | `lgbm_upper_cal` | 1.72 | 0.2137 | 58.88% | 41.99% | **3.617 h** | **5.0 h** |
+| **0.10** | `lgbm_hybrid_cal` | 1.42 | 0.1946 | 63.05% | 43.18% | 3.486 h | **5.0 h** |
+| **0.20（主工作点）** | `persistence` | 1.02 | 0.2239 | 72.95% | 33.70% | 2.322 h | **0.0 h** |
+| **0.20（主工作点）** | `lgbm_point` | 1.06 | 0.2763 | 76.50% | 56.44% | 3.614 h | **5.0 h** |
+| **0.20（主工作点）** | `lgbm_upper_uncal` | 1.54 | 0.3360 | 73.56% | 56.86% | 3.882 h | **6.0 h** |
+| **0.20（主工作点）** | `lgbm_hybrid_uncal` | 1.28 | 0.3261 | 76.61% | 58.58% | 3.799 h | **5.0 h** |
+| **0.20（主工作点）** | `lgbm_upper_cal` | 1.54 | 0.3463 | 74.09% | 57.59% | **3.920 h** | **6.0 h** |
+| **0.20（主工作点）** | `lgbm_hybrid_cal` | 1.28 | 0.3330 | **76.96%** | **59.50%** | 3.824 h | **5.0 h** |
+| **0.30** | `persistence` | 0.92 | 0.3116 | 81.39% | 54.64% | 2.841 h | 2.0 h |
+| **0.30** | `lgbm_point` | 1.00 | 0.3650 | 81.81% | 65.92% | 3.857 h | 5.0 h |
+| **0.30** | `lgbm_upper_cal` | 1.46 | 0.4402 | 80.02% | 66.41% | **4.135 h** | **6.0 h** |
+| **0.30** | `lgbm_hybrid_cal` | 1.22 | 0.4093 | **82.31%** | **67.10%** | 3.999 h | **6.0 h** |
+| **0.50** | `persistence` | 0.78 | 0.4861 | **89.30%** | 72.98% | 3.494 h | 4.0 h |
+| **0.50** | `lgbm_point` | 0.90 | 0.5517 | 88.96% | 78.64% | 4.262 h | 6.0 h |
+| **0.50** | `lgbm_upper_cal` | 1.36 | 0.6091 | 87.81% | 78.41% | **4.445 h** | **6.0 h** |
+| **0.50** | `lgbm_hybrid_cal` | 1.12 | 0.5932 | 89.22% | **80.21%** | 4.402 h | **6.0 h** |
+
+> **严格等实测误报对照（基于 `rq1_test_2025_sweep.csv`，控制 2025 实测 `FA ≤ 0.20` 次/站·天）**：  
+> 当直接按 2025 实测误报对齐在 `≤ 0.20` 时，`persistence`（`FA=0.170`）总召回 `67.60%`、严格提前率仅 **`28.89%`**（均值 `2.18 h`）；`lgbm_point`（`FA=0.186`）总召回 **`67.63%`**、严格提前率跃升至 **`45.32%`**（均值 `3.29 h`）；`lgbm_hybrid_cal`（`FA=0.195`）总召回 `63.05%`、严格提前率 `43.18%`、均值提升至 **`3.49 h`**；`lgbm_upper_cal`（`FA=0.193`）总召回 `55.71%`，但均值进一步延长至 **`3.56 h`**。
+
+### 3. 四条核心实验洞察（供报告 Section 5 撰写直接参考）
+
+1. **揭示 Persistence 的「滞后跟报假象」——提前预警率与中位提前量拉开代差**：
+   - 在图 `(a)` 的任意重叠总召回（`event_recall`）上，Persistence 表面上与树模型接近，原因在于只要污染持续 `≥ 2` 小时，站点一旦在时刻 `t` 已经超标，Persistence 就会在事件发生后发出 `lead_time = 0 h` 的滞后报警。
+   - 一旦考察真正的早期预警指标，差距立刻显现：在 `0.05`、`0.10`、`0.20` 三档预算下，**Persistence 的中位提前量均为 `0.0 h`**（超过一半检出属于事后跟报）；而 LightGBM 点预测中位提前量达 **`3.0–5.0 h`**，`lgbm_hybrid_cal` 达 **`4.0–5.0 h`**，`lgbm_upper_cal` 更高达 **`5.0–6.0 h`**。在主工作点 `0.20` 下，`lgbm_hybrid_cal` 将严格提前预警率从基线的 `33.70%` 提升至 **`59.50%`**（+25.8 个百分点），平均提前量从 `2.32 h` 增至 **`3.82 h`**（多争取 `1.50` 小时响应窗口）。
+2. **正面回答 RQ1——区间上界带来更早预警，折中规则兼顾召回与提前量**：
+   - **纯 95% 上界规则（`lgbm_upper_cal`）**在全部五档预算与连续曲线上始终提供**最早的预警提前量**（较 `lgbm_point` 平均再提前 `0.28–0.41 h`，`0.20` 档中位提前量拉满至 `6.0 h`），说明当未来 6 小时存在快速冲高风险时，上分位数比条件均值更早抬头。但代价是上尾预测方差更大，为控制在相同误报预算内必须设定更高的乘数 `k*`，因此在严格预算（`0.05–0.20`）下等误报总召回率低于点预测。
+   - **点预测 + 校准上界折中规则（`lgbm_hybrid_cal`）**有效平衡了均值稳定性与尾部敏感性：在 `0.20` 冻结工作点下同时取得最高总召回（`76.96%` vs. 点预测 `76.50%`）、最高严格提前预警率（`59.50%` vs. `56.44%`）以及更长的平均提前量（`3.82 h` vs. `3.61 h`）。
+3. **串联 RQ2 与 RQ1 的方法学洞察——为什么全局 Split CQR 校准后告警权衡曲线几乎重合？**
+   - 在图 `(a)` 中，`lgbm_upper_cal` 与 `lgbm_upper_uncal`（以及 `lgbm_hybrid_cal` 与 `lgbm_hybrid_uncal`）几乎完全贴合。这是因为全局 Split CQR 对所有站点统一施加了常数加性修正（`+0.1606 µg/m³`）；而在 RQ1 中，每条告警规则都会在 `val_alert` 上重新搜索阈值乘数 `k` 以对齐目标误报预算，常数平移在阈值重标定过程中绝大部分被吸收（仅因各站 `threshold_p90` 在 `12.2–25.1 µg/m³` 间不同而产生极轻微相对权重变化）。
+   - **论文讨论价值**：这一现象精准区分了**概率区间校准（RQ2）**与**预算受限决策排序（RQ1）**的不同作用机制——全局 CQR 实打实地修复了区间覆盖率（`84.88% → 87.07%`）与 Interval Score（`20.42 → 20.29`），而若要进一步改变等误报下的事件检出排序，则需要按站点或季节自适应的局部校准，这恰好指向 RQ3。
+4. **跨年分布漂移（`val_alert` → `test_2025`）自然引出 RQ3 稳定性分析**：
+   - 2025 测试集污染事件发生频率高于 2024 秋冬验证段（`0.376` vs. `0.272` 起/站·天，`y_true_peak6h` 的 p90 从 `17.5` 升至 `22.0 µg/m³`），导致 `val_alert` 锁定的固定阈值在 2025 年实测误报温和上浮（如 `0.20` 档实测为 `0.28–0.35` 次/站·天）。这也说明跨季节与高污染状态下的表现差异必须在 **RQ3** 中分层检验。
+
+**Section 5 English Drafting Notes (Canadian English, IELTS 6.5–7):**
+- **Reactive Baseline vs. Proactive Early Warning:** On the held-out `test_2025` split (2,617 episodes across 6,967.9 station-days), overall overlap recall alone masks a critical operational flaw of the persistence baseline: at target budgets of 0.05–0.20 false alarms per station-day, persistence yields a **median lead time of 0.0 hours** because over half of its detections occur only after PM2.5 has already exceeded the station threshold. In contrast, all LightGBM rules provide genuine advance warnings with median lead times of **3.0–6.0 hours**. At the primary 0.20 budget, the CQR-calibrated hybrid rule (`lgbm_hybrid_cal`) raises strict advance recall ($\ge 1$ hour before onset) from 33.7% (persistence) and 56.4% (`lgbm_point`) to **59.5%**, while extending mean lead time from 2.32 hours to **3.82 hours**.
+- **Interval-Informed Trade-Off & Invariance to Constant CQR Shifts:** Relying purely on the calibrated 95th-percentile bound (`lgbm_upper_cal`) consistently achieves the earliest warnings across every budget (3.49–4.45 hours mean lead time; 6.0 hours median at the 0.20 budget), confirming that upper quantiles react earlier to emerging pollution spikes, though higher upper-tail variance lowers recall when strict false-alarm caps are enforced. Combining the point forecast with the calibrated upper bound (`lgbm_hybrid_cal`) offers a practical operational compromise at moderate budgets (0.20–0.50 FA/station-day). Notably, CQR-calibrated and uncalibrated alert curves nearly overlap because a pooled additive shift (+0.1606 µg/m³) is largely absorbed when threshold multipliers are recalibrated to match a fixed false-alarm budget; thus, pooled CQR primarily improves probabilistic interval validity (RQ2) rather than alert ranking (RQ1), motivating subgroup analysis across stations, seasons, and pollution regimes (RQ3).
+
+---
+
+### 4. 给 Qingyuan（Role C：RQ3 稳定性 + Dashboard）的现成数据清单与字段字典
+
+> **好消息**：`.gitignore` 已取消对 `data/processed/`、`outputs/predictions/`、`outputs/models/` 的屏蔽（仅继续忽略 >170 MB 的原始 `.h5`）。Qingyuan 只需 `git pull origin main`，即可直接在本地读取以下全部现成文件开发 `src/rq3_stability.py` 与 `src/dashboard.py`：
+
+| 用途 | 文件相对路径 | 规模 | 主键 / 关联键 | 核心字段说明 |
+|---|---|---:|---|---|
+| **1. 核心预测与校准区间表**<br>（RQ3 点误差/区间分组 + Dashboard 主数据源） | `outputs/predictions/cqr_predictions_all_eval.parquet` | `335,479 × 11`<br>（其中 `test_2025` 为 `167,229` 行） | `(station_id, timestamp)` | `split`（筛选 `'test_2025'`）、`y_true_peak6h`、`valid_future_hours`、`pred_persistence`、`pred_lgbm_point`、未校准 `pred_lgbm_q05`/`pred_lgbm_q95`、**CQR 校准后 `cal_q05`/`cal_q95`** |
+| **2. 2025 真实污染事件表**<br>（RQ3 事件统计 + Dashboard 典型事件选择器） | `outputs/predictions/rq1_test_2025_episodes.parquet` | `2,617 × 7` | `episode_id` | `station_id`、`onset_time`（事件开始时刻）、`end_time`（结束时刻）、`duration_hours`、`peak_pm25`（事件最高实测浓度）、`threshold_p90` |
+| **3. 2025 告警匹配日志（0.20 主预算）**<br>（RQ3 按站点/季节/污染等级算 Recall & Lead Time） | `outputs/predictions/rq1_test_2025_alert_logs_budget020.parquet` | `15,702 × 13`<br>（`2,617` 事件 × `6` 规则） | `(episode_id, rule)` | `station_id`、`rule`（推荐重点对比 `persistence`、`lgbm_point`、`lgbm_upper_cal`、`lgbm_hybrid_cal`）、`multiplier_k`、`detected`（是否检出）、`advance_detected`（是否提前 ≥1h 预警）、`lead_time_hours`（未检出为 `NaN`）、`merged_alert_count`、以及合并好的事件 `onset_time`/`duration_hours`/`peak_pm25`/`threshold_p90` |
+| **4. 20 站点元数据与污染阈值**<br>（RQ3 区域站点地图 + Dashboard 阈值线/优先级） | `data/processed/stations_metadata.csv` | `20 × 10` | `station_id`（注意统一转 `str`） | `latitude`、`longitude`、`train_coverage`、`train_median_pm25`、`threshold_p90`（各站 2021–2023 训练期第 90 分位阈值） |
+| **5. 20 站逐小时清洗实测序列**<br>（Dashboard 回放背景实测曲线可选） | `data/processed/hourly_pm25_20stations.parquet` | `876,480 × 6` | `(station_id, timestamp)` | `pm25`（无效掩码已置 `NaN`）、`is_valid`、`year` |
+
+**Dashboard 监测优先级排序指标建议（供 `src/dashboard.py` 参考）**：
+- 在任一选定回放时刻 `t`，可直接用校准上界相对站点阈值的超标比值 `priority_score = cal_q95 / threshold_p90`（或折中比值 `0.5 * (pred_lgbm_point + cal_q95) / threshold_p90`）对全部 20 个站点降序排列，既直观反映「未来 6 小时潜在峰值突破本站污染阈值的紧迫程度」，又与 RQ1 的告警触发准则完全一致。

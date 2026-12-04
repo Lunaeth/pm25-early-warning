@@ -1,12 +1,7 @@
-# Raw datasets and large binary files (never commit AirQualityBench HDF5 files)
+# Raw AirQualityBench datasets (keep ignored; individual .h5 files exceed GitHub's 100 MB limit)
 *.h5
 *.hdf5
-*.pkl
-*.parquet
 data/raw/
-data/processed/
-outputs/predictions/
-outputs/models/
 
 # Python caches and environments
 __pycache__/
