@@ -90,6 +90,8 @@ def fit_cqr(calibration_rows, coverage):
         raise ValueError("CQR fitting requires only nonempty val_cal rows.")
     y = nonnegative_values(calibration_rows, TARGET)
     lower, upper = (nonnegative_values(calibration_rows, name) for name in RAW)
+    # A positive score is the distance outside the interval. Interior peaks have negative scores,
+    # so a negative calibration correction can shrink both endpoints inward.
     scores = np.maximum(lower - y, y - upper)
     # The configured decimal can lie exactly on an integer rank boundary.
     rank = ceil((len(scores) + 1) * Fraction(str(coverage)))
@@ -124,6 +126,7 @@ def interval_summary(frame, split, coverage):
         low, high = y < lower, y > upper
         width = upper - lower
         distance = np.maximum(lower - y, 0) + np.maximum(y - upper, 0)
+        # At 90% coverage, each unit missed outside either bound adds 20 units to the width penalty.
         score = width + 2 / (1 - coverage) * distance
         metrics.append({
             "split": split, "method": method, "n": len(y),
@@ -135,6 +138,7 @@ def interval_summary(frame, split, coverage):
 
 
 def main():
+    """Calibrate on val_cal and export bounds for all splits. Use --run-test to score 2025."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/experiment_config.yaml")
     parser.add_argument("--predictions-file", help="Combined standardized base predictions Parquet.")
