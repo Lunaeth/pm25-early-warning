@@ -65,6 +65,7 @@ def rank_stations(scored, stations, origin, rule, factor):
 
 
 def make_history(scored, station, origin):
+    """Build a 48-hour view ending at the replay clock, masking any peak still in the future."""
     # Forecasts at time t refer to the peak across t+1,...,t+6. A realised
     # six-hour target is exposed only when its complete window has elapsed.
     grid = pd.date_range(origin - 47 * HOUR, origin, freq="h")
@@ -74,6 +75,7 @@ def make_history(scored, station, origin):
 
 
 def trend_figure(history, threshold):
+    """Plot forecasts and verified peaks, with gaps wherever archived forecasts are missing."""
     fig = go.Figure()
     # Draw each uninterrupted CQR interval as its own closed polygon. This
     # prevents a filled band from bridging hours absent in the archived data.
@@ -105,6 +107,7 @@ def trend_figure(history, threshold):
 
 
 def choose_context(scored, stations, episodes):
+    """Return a station, replay hour and optional retrospective episode selected in the sidebar."""
     origins = scored.index.get_level_values("timestamp")
     first, last = origins.min(), origins.max()
     mode = st.sidebar.radio("Browse by", ["Historical episode", "Calendar hour"], horizontal=True)
@@ -142,6 +145,7 @@ def choose_context(scored, stations, episodes):
 
 
 def main():
+    """Render the selected station history and the station ranking at the same replay hour."""
     st.set_page_config(page_title="PM2.5 | Great Lakes replay", page_icon="🌫️", layout="wide")
     st.sidebar.header("Replay controls")
     scored, stations, episodes, logs, factors = load_replay()
