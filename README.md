@@ -5,6 +5,7 @@
 **快速跳转 / Quick Navigation:** [中文说明](#中文说明) | [English Version](#english-version)
 
 ### 项目文档 / Project Documents (`docs/`)
+- **RQ3 实验与看板 / RQ3 results and replay:** [2025 evidence and dashboard walkthrough](docs/RQ3_HANDOFF.md) · [subgroup definitions](docs/RQ3_METHODS.md) · [reading notes for papers 8–10](docs/rq3_literature_notes.md)
 - **项目执行计划与时间表（双语网页版） / Project Plan & Schedule (Bilingual):** [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
 - **项目计划与时间表（中文排版 PDF） / Project Plan PDF (Chinese):** [docs/MITS6800G_Group1_项目计划与时间表.pdf](docs/MITS6800G_Group1_%E9%A1%B9%E7%9B%AE%E8%AE%A1%E5%88%92%E4%B8%8E%E6%97%B6%E9%97%B4%E8%A1%A8.pdf)
 - **小组立项书 / Approved Project Proposal:** [docs/Project_Proposal_Group1.pdf](docs/Project_Proposal_Group1.pdf)
