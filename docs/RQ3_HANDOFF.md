@@ -6,6 +6,7 @@ Run these commands from the repository root with Python 3.11 in an activated env
 
 ```shell
 python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
 python src/rq3_stability.py
 python -m streamlit run src/dashboard.py --server.address 127.0.0.1
 ```
