@@ -26,10 +26,12 @@ BUDGET = 0.20
 
 
 def season(times):
+    """Group December through February as DJF, followed by MAM, JJA and SON."""
     return pd.Categorical.from_codes((times.dt.month.to_numpy() % 12) // 3, SEASONS, ordered=True)
 
 
 def label_groups(frame, meta, timestamp, peak):
+    """Use station training percentiles to label observed forecast-window or episode peaks."""
     frame = frame.copy()
     frame["station_id"] = frame["station_id"].astype(str)
     if not frame["station_id"].isin(meta.index).all():
@@ -40,12 +42,14 @@ def label_groups(frame, meta, timestamp, peak):
     # recorded as float32. Compare with thresholds at that same precision as RQ1.
     values = frame[peak].to_numpy(dtype=np.float32)
     limits = meta.loc[frame["station_id"], ["threshold_p90", "train_p95_pm25", "train_p99_pm25"]]
+    # The number of cutoffs strictly below the peak is its bin index (0 to 3).
     codes = (values[:, None] > limits.to_numpy(dtype=np.float32)).sum(axis=1)
     frame["regime"] = pd.Categorical.from_codes(codes, REGIMES, ordered=True)
     return frame
 
 
 def partitions(frame, dimensions=("station", "season", "regime")):
+    """Yield all rows first, then split the same population separately by each dimension."""
     yield "overall", "All", frame
     for dimension in dimensions:
         for group, rows in frame.groupby(dimension, observed=True, sort=True):
@@ -53,6 +57,7 @@ def partitions(frame, dimensions=("station", "season", "regime")):
 
 
 def forecast_metrics(pred, nominal_coverage):
+    """Weight each eligible station-hour once when evaluating point errors and interval coverage."""
     points, intervals = [], []
     for dimension, group, rows in partitions(pred):
         keys = {"dimension": dimension, "group": group}
@@ -67,6 +72,7 @@ def forecast_metrics(pred, nominal_coverage):
 
 
 def event_metrics(logs):
+    """Compute recall over all episodes for each rule and lead time over detected episodes."""
     summaries = []
     for dimension, group, rows in partitions(logs):
         for rule, events in rows.groupby("rule", sort=True):
@@ -112,6 +118,7 @@ def false_alarm_metrics(pred, episodes, meta, multipliers, horizon):
     for dimension, group, origins in partitions(pred, ("station", "season")):
         subset = alarms if dimension == "overall" else alarms[alarms[dimension] == group]
         counts = subset["rule"].value_counts()
+        # Each eligible row contributes one station-hour of exposure, including across stations.
         eligible_days = len(origins) / 24.0
         for rule in rules:
             count = int(counts.get(rule, 0))
@@ -123,6 +130,7 @@ def false_alarm_metrics(pred, episodes, meta, multipliers, horizon):
 
 
 def validate_inputs(pred, episodes, logs, meta, multipliers, config):
+    """Check held-out forecast rows and require one matching log per episode and frozen rule."""
     stations = set(str(s) for s in config["station_selection"]["station_ids"])
     if set(meta.index) != stations or set(pred["station_id"]) != stations:
         raise ValueError("Station mismatch between config, metadata and test predictions.")
@@ -182,6 +190,7 @@ def reconcile(intervals, warnings, false_alarms, metrics_dir):
 
 
 def main():
+    """Read the archived test results, reconcile pooled metrics, and export subgroup tables and figures."""
     config = yaml.safe_load((ROOT / "configs/experiment_config.yaml").read_text(encoding="utf-8"))
     paths = {k: ROOT / v for k, v in config["paths"].items()}
     predictions, metrics = paths["predictions_dir"], paths["metrics_dir"]
