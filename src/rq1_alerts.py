@@ -8,15 +8,15 @@ Research Question (RQ1):
 Pipeline Overview (step by step):
     1. Load station thresholds (2021-2023 training 90th percentile), clean hourly
        PM2.5 series, and standardized predictions (automatically supporting calibrated
-       bounds cal_q05/cal_q95 once Fuyuan delivers them in Stage 3).
+       bounds cal_q05/cal_q95 when the RQ2 prediction table is supplied).
     2. Group consecutive hourly exceedances (PM2.5 > station threshold_p90) into
        discrete ground-truth pollution episodes per station.
     3. Define point-based and interval-informed alert rules using a threshold
        multiplier k relative to each station's training p90 threshold:
          - persistence              : pred_persistence >= k * threshold_p90
          - lgbm_point               : pred_lgbm_point  >= k * threshold_p90
-         - lgbm_interval_upper_uncal: pred_lgbm_q95    >= k * threshold_p90
-         - lgbm_interval_hybrid_uncal: 0.5 * (pred_lgbm_point + pred_lgbm_q95) >= k * threshold_p90
+         - lgbm_upper_uncal           : pred_lgbm_q95    >= k * threshold_p90
+         - lgbm_hybrid_uncal          : 0.5 * (pred_lgbm_point + pred_lgbm_q95) >= k * threshold_p90
        (Plus calibrated versions automatically when cal_q95 is present in the input file.)
     4. Match alerts issued at origin t (covering [t+1, t+6]) to ground-truth episodes,
        merge repeated alerts for the same episode and repeated false alarms within a
@@ -388,7 +388,8 @@ def select_multiplier_for_budget(
     """
     within_budget = rule_sweep_df[rule_sweep_df["false_alarms_per_station_day"] <= target_budget]
     if not within_budget.empty:
-        # Highest event recall first; tie-break by highest advance recall, then closest to budget
+        # Among feasible choices, prefer higher recall, then higher advance recall, then longer mean lead.
+        # If all three tie, use the most of the remaining false-alarm budget.
         ranked = within_budget.sort_values(
             by=["event_recall", "advance_recall", "mean_lead_time_hours", "false_alarms_per_station_day"],
             ascending=[False, False, False, False],

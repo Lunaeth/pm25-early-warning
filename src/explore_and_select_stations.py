@@ -146,7 +146,8 @@ def step2_audit_training_coverage(
     for year in TRAIN_YEARS:
         h5_path = raw_dir / f"aq_compact_{year}.h5"
         with h5py.File(h5_path, "r") as h5_file:
-            # Channel 0 is pm25
+            # This AirQualityBench release stores PM2.5 in channel 0. The mask distinguishes
+            # unobserved hours from valid readings of zero.
             values = h5_file["values"][:, :, 0]
             masks = h5_file["masks"][:, :, 0].astype(bool)
 

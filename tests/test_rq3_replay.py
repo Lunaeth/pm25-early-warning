@@ -6,6 +6,7 @@ from src.rq3_stability import label_groups
 
 
 def test_peak_cutoff_equality_and_calendar_boundary():
+    """Exact percentile cutoffs stay in the lower bin, while March starts the spring group."""
     metadata = pd.DataFrame(
         {"threshold_p90": [15.1], "train_p95_pm25": [20.0], "train_p99_pm25": [31.4]},
         index=["A"],
@@ -21,6 +22,7 @@ def test_peak_cutoff_equality_and_calendar_boundary():
 
 
 def test_replay_delays_observations_and_never_backfills_the_queue():
+    """At noon only the 06:00 peak is verified. An older forecast cannot trigger a current alert."""
     past, recent, origin = pd.to_datetime(["2025-04-01 06:00", "2025-04-01 07:00", "2025-04-01 12:00"])
     forecasts = pd.DataFrame({
         "station_id": ["A", "A", "A", "B"],

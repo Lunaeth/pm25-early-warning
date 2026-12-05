@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class RQ2PipelineTests(unittest.TestCase):
     def setUp(self):
+        """Build temporary prediction files with known calibration scores and validation metrics."""
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -58,12 +59,14 @@ class RQ2PipelineTests(unittest.TestCase):
         pd.DataFrame(summary).to_csv(self.metrics / "val_model_summary_metrics.csv", index=False)
 
     def run_rq2(self, *flags, module=False):
+        """Invoke the script or module entry point against the temporary experiment configuration."""
         entry = ["-m", "src.rq2_cqr"] if module else [str(ROOT / "src/rq2_cqr.py")]
         return subprocess.run([sys.executable, *entry, "--config", str(self.config_path), *flags],
                               cwd=ROOT, env={**os.environ, "MPLBACKEND": "Agg"},
                               capture_output=True, text=True)
 
     def test_calibration_handoff_and_held_out_scores(self):
+        """Check that calibration preserves input rows and only the explicit test run writes held-out scores."""
         first = self.run_rq2()
         self.assertEqual(first.returncode, 0, first.stderr)
         saved = pd.read_parquet(self.pred / "cqr_predictions_all_eval.parquet")
@@ -90,6 +93,7 @@ class RQ2PipelineTests(unittest.TestCase):
         self.assertTrue((self.figures / "rq2_test_2025_intervals.png").is_file())
 
     def test_labels_from_test_split_do_not_influence_handoff(self):
+        """Missing test targets allow calibration and block held-out scoring."""
         self.frame.loc[self.frame.split == "test_2025", "y_true_peak6h"] = np.nan
         self.frame.to_parquet(self.input, index=False)
         handoff = self.run_rq2()

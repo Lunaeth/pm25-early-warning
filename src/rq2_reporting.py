@@ -12,6 +12,7 @@ METHOD_NAMES = ("Raw quantiles", "After CQR")
 
 
 def _change(before: float, after: float, unit: str) -> str:
+    """Format a directional change and preserve differences smaller than the displayed precision."""
     if math.isclose(before, after, rel_tol=1e-12, abs_tol=1e-12):
         return "was unchanged"
     difference = abs(after - before)
@@ -21,6 +22,7 @@ def _change(before: float, after: float, unit: str) -> str:
 
 
 def _write_figure(rows: pd.DataFrame, coverage: float, output: Path) -> None:
+    """Compare raw and CQR coverage, width and interval score on the same held-out origins."""
     fig, axes = plt.subplots(1, 3, figsize=(8.5, 3.4), layout="constrained")
     panels = [
         ("Coverage", 100 * rows["coverage"], "Station-hours (%)"),

@@ -16,12 +16,14 @@ REGIMES = ["<=P90", "(P90,P95]", "(P95,P99]", ">P99"]
 
 
 def save(fig, folder, name):
+    """Export raster and vector copies of the same figure for the report."""
     for extension in ["png", "pdf"]:
         fig.savefig(folder / f"{name}.{extension}", dpi=300, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
 def reference(ax):
+    """Style the horizontal scale shared by the paired comparison plots."""
     ax.grid(axis="x", color=GRID, lw=0.7)
     ax.set_axisbelow(True)
     ax.spines[["top", "right", "left"]].set_visible(False)
@@ -29,6 +31,7 @@ def reference(ax):
 
 
 def plot_station_map(intervals, meta, data_dir, folder):
+    """Map calibrated coverage and compare it with raw coverage for the same stations."""
     rows = intervals[intervals.dimension == "station"]
     by_station = rows.pivot(index="group", columns="method", values="coverage").join(meta)
     by_station = by_station.sort_values("calibrated", ascending=False)
@@ -76,6 +79,7 @@ def plot_station_map(intervals, meta, data_dir, folder):
 
 
 def subgroup_pairs(ax, table, dimension, groups, metric, series_key, models, labels, percent=False):
+    """Pair two estimates within each group, keeping the requested display order."""
     s = table[table.dimension == dimension].pivot(index="group", columns=series_key, values=metric)
     pair = s.reindex(groups)[models].to_numpy() * (100 if percent else 1)
     y = np.arange(len(groups))
@@ -91,6 +95,7 @@ def subgroup_pairs(ax, table, dimension, groups, metric, series_key, models, lab
 
 
 def plot_subgroups(points, intervals, warnings, folder):
+    """Compare point error, coverage and advance recall by season and observed peak level."""
     fig, axes = plt.subplots(2, 3, figsize=(10.2, 4.9), layout="constrained", sharex="col",
                              gridspec_kw={"hspace":.08, "wspace":.08})
     for i, (dimension, groups) in enumerate([("season", ["DJF", "MAM", "JJA", "SON"]), ("regime", REGIMES)]):
@@ -120,6 +125,7 @@ def plot_subgroups(points, intervals, warnings, folder):
 
 
 def plot_results(points, intervals, warnings, meta, data_dir, folder):
+    """Render the station and subgroup figures using a shared, temporary plotting style."""
     folder.mkdir(parents=True, exist_ok=True)
     with plt.rc_context({"font.size":9, "axes.titlesize":10.5, "axes.titleweight":"semibold",
                          "axes.labelcolor":INK, "text.color":INK, "pdf.fonttype":42,
