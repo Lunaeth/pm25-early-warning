@@ -47,6 +47,8 @@ def check_val_model(df_val_model, config, metrics_dir, *, summary_path=None):
         checks[model, "mae"] = np.mean(np.abs(error))
         checks[model, "rmse"] = np.sqrt(np.mean(np.square(error)))
 
+    # A positive error means the observation exceeds the proposed quantile.
+    # The 95th percentile penalizes this miss more heavily than the 5th percentile.
     for name, bound, tau in [("pinball_q05", lower, 0.05), ("pinball_q95", upper, 0.95)]:
         error = y - bound
         checks[LIGHTGBM, name] = np.mean(np.where(error >= 0, tau * error, (tau - 1) * error))
