@@ -30,6 +30,38 @@ HOUR = pd.Timedelta(hours=1)
 PRED = "pred_lgbm_point"
 
 
+# Display names from https://explore.openaq.org/locations/{station_id}, with the
+# state or province from the station coordinates. Keep the archive IDs for joins.
+STATION_LOCATIONS = {
+    "834": "Jenison, MI",
+    "868": "Allen Park, MI",
+    "907": "Port Huron, MI",
+    "1006": "Painesville, OH",
+    "1102": "Houghton Lake, MI",
+    "1106": "Holland, MI",
+    "1147": "Kalamazoo, MI",
+    "1226": "Grand Rapids - Monro, MI",
+    "1345": "Bay City, MI",
+    "1535": "London, ON",
+    "1788": "St Theodosius, OH",
+    "2026": "Flint, MI",
+    "2143": "Detroit-Southwest, MI",
+    "2162": "Erie, OH",
+    "2194": "Eliza Howell - Near, MI",
+    "7000": "Detroit-Trinity, MI",
+    "7001": "Detroit-DP4th, MI",
+    "7003": "Lansing, MI",
+    "7004": "Detroit-NMH48217, MI",
+    "8817": "Sarnia, ON",
+}
+
+
+def station_label(station_id: str) -> str:
+    """Show the monitoring site and archive ID together, including for new stations."""
+    place = STATION_LOCATIONS.get(station_id)
+    return f"{place} (#{station_id})" if place else f"Station {station_id}"
+
+
 @st.cache_resource(show_spinner="Opening the 2025 replay…")
 def load_replay():
     """Keep source rows read-only across Streamlit reruns."""
@@ -115,7 +147,8 @@ def choose_context(scored, stations, episodes):
     sustained = episodes.loc[episodes["duration_hours"] >= 6]
     exemplar = sustained.loc[sustained["peak_pm25"].idxmax()]
     ids = sorted(stations.index, key=int)
-    station = st.sidebar.selectbox("Station", ids, index=ids.index(exemplar["station_id"]))
+    station = st.sidebar.selectbox("Station", ids, index=ids.index(exemplar["station_id"]),
+                                   format_func=station_label)
     if mode == "Calendar hour":
         day = st.sidebar.date_input("Replay date", value=exemplar["onset_time"].date(),
                                     min_value=first.date(), max_value=last.date())
@@ -165,7 +198,7 @@ def main():
                 f"**{(origin + HOUR):%d %b %H:%M} – {(origin + HORIZON):%d %b %H:%M}**")
     st.divider()
     location = ranking.index.get_loc(station) + 1
-    focus_title = f"Station {station}"
+    focus_title = station_label(station)
     if available[station]:
         focus_title += f" · Priority {location} of {int(available.sum())}"
     st.subheader(focus_title)
@@ -190,6 +223,7 @@ def main():
         st.subheader("Monitoring priority")
         st.caption(f"{int(available.sum())} of {total} stations available · {signalled} triggered · cutoff {factor:.2f}×")
         table = ranking[["score"]].rename(columns={"score": "Score"}).reset_index(names="Station")
+        table["Station"] = table["Station"].map(station_label)
         table.insert(0, "Rank", pd.array([i + 1 if ok else None for i, ok in enumerate(available)], dtype="Int64"))
         table["Signal"] = np.where(~available, "No forecast", np.where(ranking["issued"], "Triggered", "Below cutoff"))
         st.dataframe(table, hide_index=True, use_container_width=True, height=306,
@@ -201,7 +235,7 @@ def main():
         with st.expander("Archived episode outcome · retrospective"):
             case = episodes.loc[case_id]
             outcome = logs.loc[(case_id, rule)]
-            st.write(f"Episode #{case_id} at station {station} lasted {case.duration_hours:.0f} h "
+            st.write(f"Episode #{case_id} at {station_label(station)} lasted {case.duration_hours:.0f} h "
                      f"and reached {case.peak_pm25:.1f} µg/m³.")
             if outcome.detected:
                 st.write(f"The RQ1 log records {int(outcome.merged_alert_count)} matching origin-hour "
