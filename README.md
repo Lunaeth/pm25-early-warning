@@ -5,8 +5,6 @@ This repository contains the reproducible codebase, shared configuration, and te
 - **RQ2 (Fuyuan Cui):** How does interval calibration affect empirical coverage, interval width, and interval score for six-hour peak forecasts?
 - **RQ3 (Qingyuan Xue):** How stable are prediction accuracy, uncertainty estimation, and warning performance across stations, seasons, and high-pollution conditions?
 
-> See [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for the full milestone timeline, 12-page ACM report budget, and 10-paper review split (Fuyuan and Qingyuan are welcome to swap Role B and Role C if preferred).
-
 
 ### 2. Quick Setup
 1. Create and activate a Python virtual environment (Python 3.10+ recommended):
